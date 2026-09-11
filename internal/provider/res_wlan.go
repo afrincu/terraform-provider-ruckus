@@ -50,9 +50,8 @@ type WLANModel struct {
 
 func buildCreateWLANReq(plan *WLANModel) createWLANReq {
 	req := createWLANReq{
-		Name:             plan.Name.ValueString(),
-		SSID:             plan.SSID.ValueString(),
-		AccessTunnelType: "RuckusGRE",
+		Name: plan.Name.ValueString(),
+		SSID: plan.SSID.ValueString(),
 	}
 	if !plan.Description.IsNull() && !plan.Description.IsUnknown() {
 		req.Description = plan.Description.ValueString()
@@ -81,12 +80,14 @@ func buildCreateWLANReq(plan *WLANModel) createWLANReq {
 		req.VLAN = v
 	}
 
-	if plan.AccessTunnelProfile != nil {
-		atp := &wlanAccessTunnelProfile{}
-		if !plan.AccessTunnelProfile.Name.IsNull() {
-			atp.Name = plan.AccessTunnelProfile.Name.ValueString()
+	if plan.AccessTunnelProfile != nil && !plan.AccessTunnelProfile.Name.IsNull() && plan.AccessTunnelProfile.Name.ValueString() != "" {
+		// Tunneling is opt-in: only request RuckusGRE when the user names a
+		// tunnel profile. Zones without a data plane in their DP group cannot
+		// pass tunneled traffic, so defaulting to GRE breaks the common case.
+		req.AccessTunnelType = "RuckusGRE"
+		req.AccessTunnelProfile = &wlanAccessTunnelProfile{
+			Name: plan.AccessTunnelProfile.Name.ValueString(),
 		}
-		req.AccessTunnelProfile = atp
 	}
 
 	if plan.AdvancedOptions != nil {
@@ -140,7 +141,10 @@ func (r *WLANResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 			},
 			"access_tunnel_profile": schema.SingleNestedBlock{
 				Attributes: map[string]schema.Attribute{
-					"name": schema.StringAttribute{Required: true},
+					// Optional: SingleNestedBlock attributes marked Required are
+					// enforced even when the whole block is omitted, which made a
+					// tunnel profile mandatory for every WLAN.
+					"name": schema.StringAttribute{Optional: true},
 				},
 			},
 			"advanced_options": schema.SingleNestedBlock{
